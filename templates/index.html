@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Anime Randomizer Ultimate</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body {
+            background-color: #121212;
+            color: #ff4081;
+            font-family: 'Segoe UI', sans-serif;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+        .navbar { background: #1f1f1f !important; border-bottom: 2px solid #ff4081; }
+        .main-container {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+        .image-frame {
+            border: 3px solid #333;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 0 30px rgba(255, 64, 129, 0.3);
+            background: #000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 100%;
+            max-width: 600px; /* Ограничил ширину для мобильных */
+            height: 65vh;     /* Фиксированная высота */
+            position: relative;
+        }
+        .image-frame img {
+            max-width: 100%;
+            max-height: 100%;
+            object-fit: contain;
+        }
+        .controls {
+            margin-top: 20px;
+            background: #1f1f1f;
+            padding: 20px;
+            border-radius: 12px;
+            width: 100%;
+            max-width: 600px;
+            border: 1px solid #333;
+        }
+        .history-bar {
+            height: 110px;
+            background: #1f1f1f;
+            display: flex;
+            align-items: center;
+            overflow-x: auto;
+            padding: 10px;
+            border-top: 1px solid #333;
+        }
+        .history-item {
+            height: 90px;
+            width: 90px;
+            margin-right: 10px;
+            border-radius: 6px;
+            cursor: pointer;
+            border: 2px solid transparent;
+            object-fit: cover;
+            transition: 0.2s;
+            flex-shrink: 0;
+        }
+        .history-item:hover { border-color: #ff4081; }
+        .loader {
+            display: none;
+            width: 48px;
+            height: 48px;
+            border: 5px solid #FFF;
+            border-bottom-color: #ff4081;
+            border-radius: 50%;
+            animation: rotation 1s linear infinite;
+            position: absolute;
+        }
+        @keyframes rotation { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        
+        .btn-custom {
+            background-color: #ff4081;
+            color: white;
+            font-weight: bold;
+            border: none;
+        }
+        .btn-custom:hover { background-color: #e91e63; color: white; }
+        .nsfw-active { color: #ff5252; text-shadow: 0 0 5px rgba(255, 82, 82, 0.5); }
+    </style>
+</head>
+<body>
+
+    <nav class="navbar navbar-dark">
+        <div class="container-fluid justify-content-center">
+            <span class="navbar-brand mb-0 h1">🎲 Anime Gacha</span>
+        </div>
+    </nav>
+
+    <div class="main-container">
+        <div class="image-frame">
+            <span class="loader" id="loader"></span>
+            <img id="mainImage" src="https://media.tenor.com/Im_k-W1K58kAAAAC/anime-girl.gif" alt="Тян">
+        </div>
+
+        <div class="controls text-center">
+            <div class="form-check form-switch d-inline-block mb-3">
+                <input class="form-check-input" type="checkbox" id="nsfwSwitch">
+                <label class="form-check-label fw-bold" for="nsfwSwitch" id="modeLabel">Режим: SFW 🟢</label>
+            </div>
+
+            <div class="input-group mb-3">
+                <span class="input-group-text bg-dark text-white border-secondary">Тег</span>
+                <select class="form-select bg-dark text-white border-secondary" id="categorySelect"></select>
+            </div>
+
+            <button class="btn btn-custom btn-lg w-100" onclick="fetchImage()">
+                ПОЛУЧИТЬ ТЯНКУ
+            </button>
+        </div>
+    </div>
+
+    <div class="history-bar" id="historyContainer"></div>
+
+    <script>
+        const sfwCats = {{ sfw_cats|tojson }};
+        const nsfwCats = {{ nsfw_cats|tojson }};
+        
+        const imgElement = document.getElementById('mainImage');
+        const loader = document.getElementById('loader');
+        const categorySelect = document.getElementById('categorySelect');
+        const nsfwSwitch = document.getElementById('nsfwSwitch');
+        const modeLabel = document.getElementById('modeLabel');
+        const historyContainer = document.getElementById('historyContainer');
+        
+        let history = [];
+
+        function updateCategories() {
+            categorySelect.innerHTML = '';
+            let list = nsfwSwitch.checked ? nsfwCats : sfwCats;
+            list.sort(); // Сортируем по алфавиту для удобства
+            list.forEach(cat => {
+                let option = document.createElement('option');
+                option.value = cat;
+                option.text = cat;
+                categorySelect.appendChild(option);
+            });
+        }
+
+        nsfwSwitch.addEventListener('change', () => {
+            if (nsfwSwitch.checked) {
+                if(!confirm("Включить режим 18+?")) {
+                    nsfwSwitch.checked = false;
+                    return;
+                }
+                modeLabel.innerHTML = "Режим: NSFW 🔞";
+                modeLabel.classList.add('nsfw-active');
+            } else {
+                modeLabel.innerHTML = "Режим: SFW 🟢";
+                modeLabel.classList.remove('nsfw-active');
+            }
+            updateCategories();
+        });
+
+        async function fetchImage() {
+            const mode = nsfwSwitch.checked ? 'nsfw' : 'sfw';
+            const category = categorySelect.value;
+
+            imgElement.style.opacity = '0.3';
+            loader.style.display = 'block';
+
+            try {
+                const response = await fetch('/get_anime', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ mode: mode, category: category })
+                });
+
+                const data = await response.json();
+                
+                if (data.url) {
+                    // Прелоад картинки
+                    const tempImg = new Image();
+                    tempImg.src = data.url;
+                    tempImg.onload = () => {
+                        imgElement.src = data.url;
+                        imgElement.style.opacity = '1';
+                        loader.style.display = 'none';
+                        addToHistory(data.url);
+                    }
+                    tempImg.onerror = () => {
+                        alert("Картинка была удалена источником, пробуем другую...");
+                        fetchImage(); // Рекурсия при битой картинке
+                    }
+                } else {
+                    alert('Ошибка API. Попробуйте другой тег.');
+                    loader.style.display = 'none';
+                    imgElement.style.opacity = '1';
+                }
+            } catch (error) {
+                console.error(error);
+                loader.style.display = 'none';
+                imgElement.style.opacity = '1';
+                alert('Ошибка соединения с сервером.');
+            }
+        }
+
+        function addToHistory(url) {
+            // Проверка на дубли
+            if (history.includes(url)) return;
+            history.unshift(url);
+            if (history.length > 20) history.pop();
+
+            const img = document.createElement('img');
+            img.src = url;
+            img.className = 'history-item';
+            img.onclick = () => { imgElement.src = url; };
+            historyContainer.prepend(img);
+        }
+
+        updateCategories();
+    </script>
+</body>
+</html>
